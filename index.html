@@ -447,9 +447,13 @@
       const shortEdge = Math.min(w, h);
       const longEdge = Math.max(w, h);
       // プライベートブラウジング等で画面/ビューポート寸法が微妙に変わる差を吸収するため、
-      // 160px刻みのバケットへ量子化（比率のブレも同時に丸める）
+      // 短辺は160px刻み、長辺は端末向き・UI伸縮の差を吸収できるよう粗い比率/帯域へ正規化
       const bucketShort = shortEdge > 0 ? Math.round(shortEdge / 160) * 160 : 0;
-      const bucketLong = longEdge > 0 ? Math.round(longEdge / 160) * 160 : 0;
+      const ratioBucket =
+        shortEdge > 0 && longEdge > 0
+          ? Math.min(3, Math.max(1, Math.round((longEdge / shortEdge) * 2) / 2))
+          : 1;
+      const bucketLong = bucketShort > 0 ? Math.round((bucketShort * ratioBucket) / 160) * 160 : 0;
       const normalizedResolution = `${bucketShort}x${bucketLong}`;
 
       // DPRは0.25刻みで量子化（ズーム差の吸収）
@@ -608,9 +612,8 @@
 
       // クロスブラウザ一貫性を優先した正規化ペイロード
       const canonicalPayload = {
-        v: 2,
+        v: 3,
         l1: {
-          normalizedResolution: layer1.normalizedResolution,
           quantizedDpr: layer1.quantizedDpr,
           colorDepth: layer1.colorDepth,
           timezone: layer1.timezone,
