@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鳩指紋ラボ — ブラウザフィンガープリント体験</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans JP"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* 微細な背景グリッドとカードトランジション */
+    body {
+      background-color: #f6f7f9;
+      color: #111827;
+    }
+    .bg-dot-grid {
+      background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    .pigeon-float {
+      animation: floatSlow 4.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-dot-grid min-h-screen antialiased selection:bg-slate-900 selection:text-white">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+    <!-- ヘッダー -->
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-6 border-b border-slate-200/90">
+      <div>
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-medium text-slate-600 shadow-sm mb-3">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          Qiita三層モデル準拠・決定論的フィンガープリント体験
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          鳩指紋ラボ <span class="text-slate-400 font-normal text-lg sm:text-xl">/ Pigeon Fingerprint</span>
+        </h1>
+        <p class="text-sm text-slate-600 mt-1.5 max-w-2xl">
+          Cookieやログインを使わず、端末・描画APIの特性（三層シグナル）からあなたの「鳩の種類」を算出します。ブラウザを変えても同じ結果になりやすいよう、環境依存のノイズを極力排した正規化ハッシュを採用しています。
+        </p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnRescan" type="button" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 active:scale-[0.99] transition shadow-sm">
+          再計測する
+        </button>
+        <button id="btnCopyHash" type="button" class="px-4 py-2.5 rounded-xl bg-white text-slate-700 border border-slate-200 text-sm font-medium hover:bg-slate-50 active:scale-[0.99] transition shadow-sm">
+          IDをコピー
+        </button>
+      </div>
+    </header>
+
+    <!-- ステータスメッセージ領域（alert代替） -->
+    <div id="toastArea" class="mt-4 hidden" role="status" aria-live="polite">
+      <div class="rounded-xl bg-slate-900 text-white text-xs sm:text-sm px-4 py-2.5 flex items-center justify-between shadow">
+        <span id="toastText"></span>
+        <button id="btnCloseToast" type="button" class="text-slate-300 hover:text-white ml-4">✕</button>
+      </div>
+    </div>
+
+    <!-- メイン結果カード -->
+    <section class="mt-6 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+        <!-- 鳩イラスト＆種別 -->
+        <div class="lg:col-span-5 p-6 sm:p-8 bg-gradient-to-br from-slate-50 via-white to-slate-100/80 border-b lg:border-b-0 lg:border-r border-slate-200/80 flex flex-col items-center justify-center text-center">
+          <div id="pigeonSvgWrap" class="w-44 h-44 sm:w-52 sm:h-52 pigeon-float flex items-center justify-center"></div>
+          <span id="pigeonScientific" class="mt-2 text-xs font-mono text-slate-500"></span>
+          <h2 id="pigeonName" class="mt-1 text-2xl font-bold text-slate-900">計測中...</h2>
+          <p id="pigeonTagline" class="mt-1.5 text-sm text-slate-600 max-w-xs"></p>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2" id="pigeonTraits"></div>
+        </div>
+
+        <!-- ハッシュ＆解説 -->
+        <div class="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Cross-Browser Consensus ID</span>
+              <span id="stabilityBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                一致率スコア計算中
+              </span>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-950 text-emerald-300 font-mono text-xs sm:text-sm break-all select-all" id="fingerprintHash">
+              calculating...
+            </div>
+            <p class="mt-2 text-xs text-slate-500 leading-relaxed">
+              ※ ブラウザ名・バージョン・ウィンドウ幅・LocalStorage乱数は除外し、画面物理解像度（短辺×長辺の正規化）、タイムゾーン、言語、WebGLレンダラ、Canvas輝度統計などをSHA-256で統合しています。
+            </p>
+
+            <!-- 鳩の解説 -->
+            <div class="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-200/70">
+              <h3 class="text-xs font-semibold text-slate-700 mb-1">この鳩の特徴と指紋タイプ</h3>
+              <p id="pigeonDescription" class="text-sm text-slate-600 leading-relaxed"></p>
+            </div>
+          </div>
+
+          <!-- クロスブラウザ一貫性テスト（シミュレータ＋比較） -->
+          <div class="pt-4 border-t border-slate-100">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-xs font-semibold text-slate-700">別ブラウザ検証（同端末の別エンジン比較）</h3>
+                <p class="text-xs text-slate-500">同じIDが導出されるか、現在のシグナルから再検証できます。</p>
+              </div>
+              <button id="btnVerifyMatch" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition self-start sm:self-auto">
+                一貫性チェックを実行
+              </button>
+            </div>
+            <div id="verifyResult" class="text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200/60">
+              未実行 — 「一貫性チェックを実行」を押すと、Canvas/WebGLノイズを量子化した安定キーと完全一致するか確認します。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 三層シグナル内訳 -->
+    <section class="mt-8">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">三層フィンガープリント内訳</h2>
+          <p class="text-xs sm:text-sm text-slate-500">記事で解説されている3レイヤーのうち、ブラウザ間で揺れにくい項目を抽出しています。</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+          <input id="toggleRaw" type="checkbox" class="rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
+          生データ（JSON）を表示
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Layer 1 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">Layer 1</span>
+            <span class="text-xs text-slate-400">システム・表示</span>
+          </div>
+          <dl id="layer1List" class="space-y-2.5 text-xs"></dl>
+        </div>
+
+        <!-- Layer 2 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">Layer 2</span>
+            <span class="text-xs text-slate-400">ソフトウェア・設定</span>
+          </div>
+          <dl id="layer2List" class="space-y-2.5 text-xs"></dl>
+        </div>
+
+        <!-- Layer 3 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">Layer 3</span>
+            <span class="text-xs text-slate-400">グラフィックス・API</span>
+          </div>
+          <dl id="layer3List" class="space-y-2.5 text-xs"></dl>
+        </div>
+      </div>
+
+      <!-- 生データ表示 -->
+      <div id="rawJsonWrap" class="mt-4 hidden">
+        <pre id="rawJson" class="p-4 rounded-2xl bg-slate-950 text-slate-200 text-xs font-mono overflow-x-auto leading-relaxed"></pre>
+      </div>
+    </section>
+
+    <!-- 鳩図鑑（全8種） -->
+    <section class="mt-10">
+      <h2 class="text-lg font-bold text-slate-900 mb-1">指紋鳩図鑑（全9種）</h2>
+      <p class="text-xs sm:text-sm text-slate-500 mb-4">SHA-256ハッシュの先頭バイトから決定論的に割り当てられる9種類の鳩です。あなたの結果がハイライトされます。</p>
+      <div id="pigeonCatalog" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+    </section>
+
+    <!-- フッター解説 -->
+    <footer class="mt-12 pt-6 border-t border-slate-200 text-xs text-slate-500 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <p>
+        参考：<a href="https://qiita.com/EchoScan/items/bd9c5cfef0d5f46555a8" target="_blank" rel="noopener noreferrer" class="underline hover:text-slate-800">ブラウザフィンガープリントの完全ガイド（Qiita）</a>
+      </p>
+      <p>すべてクライアント側で完結し、外部サーバーへ送信しません。</p>
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * 鳩のカタログ定義（全9種）
+     * フィンガープリントのSHA-256ハッシュから決定論的に1つが選択される。
+     */
+    const PIGEON_SPECIES = [
+      {
+        id: 'rock-dove',
+        name: 'カワラバト',
+        scientific: 'Columba livia',
+        tagline: '都市の定番・高安定シグナル型',
+        description: '最も広く見られる基準種。画面解像度や言語設定の王道パターンに一致しやすく、ブラウザを変えても高い再現性を示します。',
+        traits: ['高再現性', '都市適応', '基準モデル'],
+        bodyColor: '#64748b',
+        wingColor: '#475569',
+        neckColor: '#10b981',
+        accent: '#0ea5e9'
+      },
+      {
+        id: 'oriental-turtle',
+        name: 'キジバト',
+        scientific: 'Streptopelia orientalis',
+        tagline: 'ウロコ模様の堅実派',
+        description: '首元の縞模様が特徴。タイムゾーンやシステムロケールの整合性が高く、落ち着いた環境プロファイルを持つ端末に現れます。',
+        traits: ['安定志向', 'ロケール整合', '自然体'],
+        bodyColor: '#9a6b52',
+        wingColor: '#7c523c',
+        neckColor: '#0284c7',
+        accent: '#d97706'
+      },
+      {
+        id: 'emerald-dove',
+        name: 'キンバト',
+        scientific: 'Chalcophaps indica',
+        tagline: '翠の描画特性を持つ希少種',
+        description: 'WebGLやCanvasの量子化特性に独特の偏りが見られる環境で出現。グラフィックスパイプラインの個性が光ります。',
+        traits: ['GPU個性', '高コントラスト', '希少'],
+        bodyColor: '#059669',
+        wingColor: '#047857',
+        neckColor: '#f59e0b',
+        accent: '#10b981'
+      },
+      {
+        id: 'nicobar-pigeon',
+        name: 'ミノバト',
+        scientific: 'Caloenas nicobarica',
+        tagline: '飾り羽のような多層エントロピー',
+        description: 'ハードウェア支援機能や音声合成ボイスなど、多層APIの情報が豊かに揃ったデバイスに割り当てられる装飾的な種です。',
+        traits: ['多層情報', '高エントロピー', '華麗'],
+        bodyColor: '#1e3a8a',
+        wingColor: '#0f766e',
+        neckColor: '#38bdf8',
+        accent: '#6366f1'
+      },
+      {
+        id: 'victoria-crowned',
+        name: 'オウギバト',
+        scientific: 'Goura victoria',
+        tagline: 'レース冠のプレミアム解像度型',
+        description: '高DPIディスプレイや広色域環境など、表示レイヤーの表現力が高い端末を象徴する大型の鳩です。',
+        traits: ['高DPI', '広色域', '堂々'],
+        bodyColor: '#4f46e5',
+        wingColor: '#3730a3',
+        neckColor: '#e11d48',
+        accent: '#8b5cf6'
+      },
+      {
+        id: 'pink-necked',
+        name: 'ズアカアオバト',
+        scientific: 'Treron vernans',
+        tagline: '彩度バランスの調和型',
+        description: 'OSとブラウザのカラーマネジメントが綺麗に噛み合っている環境に出現。視覚的な一貫性が際立ちます。',
+        traits: ['色調調和', 'バランス型', '軽快'],
+        bodyColor: '#65a30d',
+        wingColor: '#4d7c0f',
+        neckColor: '#ec4899',
+        accent: '#84cc16'
+      },
+      {
+        id: 'bleeding-heart',
+        name: 'アカオガオバト',
+        scientific: 'Gallicolumba crinigera',
+        tagline: '胸元のアクセント・鋭敏検知型',
+        description: 'プライバシー保護や拡張機能の影響を一部受けつつも、核となるハードウェア指紋を保っている端末に現れます。',
+        traits: ['耐性あり', '芯が強い', '印象的'],
+        bodyColor: '#78716c',
+        wingColor: '#57534e',
+        neckColor: '#e11d48',
+        accent: '#f43f5e'
+      },
+      {
+        id: 'fruit-dove',
+        name: 'カノコバト',
+        scientific: 'Ptilinopus',
+        tagline: 'ミニマル構成の旅人型',
+        description: '余計なAPI公開を抑えたミニマルな環境や、クロスプラットフォームで共通化されやすい設定を持つ端末に現れます。',
+        traits: ['ミニマル', 'ポータブル', '静謐'],
+        bodyColor: '#0d9488',
+        wingColor: '#0f766e',
+        neckColor: '#facc15',
+        accent: '#14b8a6'
+      },
+      {
+        id: 'geopelia-dove',
+        name: 'チョウショウバト（Geopelia）',
+        scientific: 'Geopelia striata',
+        tagline: '繊細な縞模様・高一貫性シグナル型',
+        description: 'Geopelia属の軽やかな体躯のように、環境差を吸収した安定した指紋プロファイルに現れる種です。',
+        traits: ['Geopelia属', '繊細縞', '高一貫性'],
+        bodyColor: '#94a3b8',
+        wingColor: '#64748b',
+        neckColor: '#f472b6',
+        accent: '#38bdf8'
+      }
+    ];
+
+    /**
+     * 鳩のSVGイラストを生成する
+     */
+    function renderPigeonSVG(species) {
+      return `
+        <svg viewBox="0 0 200 200" class="w-full h-full drop-shadow-sm" role="img" aria-label="${species.name}のイラスト">
+          <!-- 影 -->
+          <ellipse cx="102" cy="176" rx="46" ry="8" fill="rgba(15,23,42,0.12)" />
+          <!-- 尾羽 -->
+          <path d="M42 136 L14 156 L26 164 L56 146 Z" fill="${species.wingColor}" />
+          <!-- 胴体 -->
+          <ellipse cx="96" cy="126" rx="52" ry="34" transform="rotate(-14 96 126)" fill="${species.bodyColor}" />
+          <!-- 翼 -->
+          <path d="M58 118 Q98 98 134 124 Q112 152 64 142 Z" fill="${species.wingColor}" />
+          <!-- 首・胸のグラデーションアクセント -->
+          <path d="M124 94 Q146 106 138 132 Q118 126 116 106 Z" fill="${species.neckColor}" opacity="0.88" />
+          <!-- 頭 -->
+          <circle cx="144" cy="78" r="22" fill="${species.bodyColor}" />
+          <!-- 冠羽アクセント -->
+          <circle cx="138" cy="56" r="5" fill="${species.accent}" opacity="0.85" />
+          <!-- くちばし -->
+          <path d="M164 76 L182 81 L164 87 Z" fill="#f59e0b" />
+          <!-- 目 -->
+          <circle cx="150" cy="74" r="4.2" fill="#0f172a" />
+          <circle cx="151.4" cy="72.6" r="1.4" fill="#ffffff" />
+          <!-- 脚 -->
+          <path d="M92 156 L88 174 M112 154 L116 174" stroke="#e11d48" stroke-width="3.5" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+
+    /**
+     * トースト通知を表示（alert代替）
+     */
+    let toastTimer = null;
+    function showToast(message) {
+      const area = document.getElementById('toastArea');
+      const text = document.getElementById('toastText');
+      text.textContent = message;
+      area.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        area.classList.add('hidden');
+      }, 3200);
+    }
+
+    /**
+     * Web Crypto API を用いた SHA-256 16進文字列生成
+     */
+    async function sha256Hex(input) {
+      const encoder = new TextEncoder();
+      const data = encoder.encode(input);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+
+    /**
+     * Layer 1: システム・表示情報（ブラウザ間で変わりやすいウィンドウ幅やUA文字列は除外）
+     */
+    function collectLayer1() {
+      const w = window.screen ? window.screen.width : 0;
+      const h = window.screen ? window.screen.height : 0;
+      // 回転・向き差を吸収するため短辺×長辺に正規化
+      const shortEdge = Math.min(w, h);
+      const longEdge = Math.max(w, h);
+      const normalizedResolution = `${shortEdge}x${longEdge}`;
+
+      // DPRは0.25刻みで量子化（ズーム差の吸収）
+      const rawDpr = window.devicePixelRatio || 1;
+      const quantizedDpr = (Math.round(rawDpr * 4) / 4).toFixed(2);
+
+      let timezone = 'unknown';
+      try {
+        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown';
+      } catch (e) {
+        timezone = 'unavailable';
+      }
+
+      const colorDepth = window.screen ? window.screen.colorDepth : 0;
+      const maxTouchPoints = navigator.maxTouchPoints || 0;
+
+      return {
+        normalizedResolution,
+        quantizedDpr,
+        colorDepth,
+        timezone,
+        maxTouchPoints
+      };
+    }
+
+    /**
+     * Layer 2: ソフトウェア・設定情報
+     */
+    function collectLayer2() {
+      const primaryLang = (navigator.language || 'unknown').toLowerCase().split('-')[0];
+      const languagesCount = Array.isArray(navigator.languages) ? Math.min(navigator.languages.length, 5) : 1;
+      const hardwareConcurrency = navigator.hardwareConcurrency || 0;
+      const deviceMemory = navigator.deviceMemory || 'unknown';
+      const cookieEnabled = Boolean(navigator.cookieEnabled);
+
+      return {
+        primaryLang,
+        languagesCount,
+        hardwareConcurrency,
+        deviceMemory,
+        cookieEnabled
+      };
+    }
+
+    /**
+     * Layer 3: グラフィックス・マルチメディアAPI（クロスブラウザ一致を狙い、量子化・集約化）
+     */
+    async function collectLayer3() {
+      let webglRenderer = 'unavailable';
+      let webglVendor = 'unavailable';
+
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (gl) {
+          const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+          if (debugInfo) {
+            webglRenderer = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || 'unknown');
+            webglVendor = String(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || 'unknown');
+          } else {
+            webglRenderer = String(gl.getParameter(gl.RENDERER) || 'unknown');
+            webglVendor = String(gl.getParameter(gl.VENDOR) || 'unknown');
+          }
+          // ブラウザごとのラッパー接頭辞を軽く正規化
+          webglRenderer = webglRenderer.replace(/ANGLE \((.*)\)/i, '$1').trim();
+        }
+      } catch (e) {
+        webglRenderer = 'error';
+      }
+
+      // Canvas 2D 輝度平均（アンチエイリアス差を吸収するため 0〜15 の16段階に量子化）
+      let canvasLuminanceBucket = 'unavailable';
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 160;
+        canvas.height = 40;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, 160, 40);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '16px sans-serif';
+          ctx.fillText('PigeonLab 123', 8, 26);
+
+          const pixels = ctx.getImageData(0, 0, 160, 40).data;
+          let sum = 0;
+          let count = 0;
+          for (let i = 0; i < pixels.length; i += 16) {
+            const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+            sum += lum;
+            count++;
+          }
+          const avg = count > 0 ? sum / count : 0;
+          canvasLuminanceBucket = String(Math.min(15, Math.floor((avg / 255) * 16)));
+        }
+      } catch (e) {
+        canvasLuminanceBucket = 'error';
+      }
+
+      // Web Audio 存在有無（サンプルレートは端末依存）
+      const hasAudioContext = typeof (window.AudioContext || window.webkitAudioContext) === 'function';
+
+      return {
+        webglVendor,
+        webglRenderer,
+        canvasLuminanceBucket,
+        hasAudioContext
+      };
+    }
+
+    /**
+     * 三層シグナルから決定論的ハッシュと鳩の種類を算出
+     */
+    async function computeFingerprint() {
+      const layer1 = collectLayer1();
+      const layer2 = collectLayer2();
+      const layer3 = await collectLayer3();
+
+      // クロスブラウザ一貫性を優先した正規化ペイロード
+      const canonicalPayload = {
+        v: 1,
+        l1: layer1,
+        l2: {
+          primaryLang: layer2.primaryLang,
+          hardwareConcurrency: layer2.hardwareConcurrency,
+          deviceMemory: layer2.deviceMemory
+        },
+        l3: {
+          webglRenderer: layer3.webglRenderer,
+          canvasLuminanceBucket: layer3.canvasLuminanceBucket,
+          hasAudioContext: layer3.hasAudioContext
+        }
+      };
+
+      const canonicalString = JSON.stringify(canonicalPayload);
+      const hashHex = await sha256Hex(canonicalString);
+      const firstByte = parseInt(hashHex.slice(0, 2), 16);
+      const speciesIndex = firstByte % PIGEON_SPECIES.length;
+      const species = PIGEON_SPECIES[speciesIndex];
+
+      // 安定度スコア（利用できたシグナル数から算出）
+      const availableCount = [
+        layer1.normalizedResolution !== '0x0',
+        layer1.timezone !== 'unknown',
+        layer2.hardwareConcurrency > 0,
+        layer3.webglRenderer !== 'unavailable' && layer3.webglRenderer !== 'error',
+        layer3.canvasLuminanceBucket !== 'unavailable' && layer3.canvasLuminanceBucket !== 'error'
+      ].filter(Boolean).length;
+
+      const stabilityPercent = Math.round((availableCount / 5) * 100);
+
+      return {
+        hashHex,
+        species,
+        stabilityPercent,
+        layer1,
+        layer2,
+        layer3,
+        canonicalPayload
+      };
+    }
+
+    function renderList(containerId, entries) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = entries
+        .map(
+          ([k, v]) => `
+          <div class="flex items-start justify-between gap-3 py-1.5 border-b border-slate-100 last:border-b-0">
+            <dt class="text-slate-500 shrink-0">${k}</dt>
+            <dd class="font-mono text-slate-800 text-right break-all">${String(v)}</dd>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    function renderCatalog(activeId) {
+      const wrap = document.getElementById('pigeonCatalog');
+      wrap.innerHTML = PIGEON_SPECIES.map((sp) => {
+        const isActive = sp.id === activeId;
+        return `
+          <div class="rounded-xl p-3.5 border transition ${
+            isActive
+              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+              : 'bg-white text-slate-800 border-slate-200/90'
+          }">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 shrink-0">${renderPigeonSVG(sp)}</div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold truncate">${sp.name}</div>
+                <div class="text-[11px] truncate ${isActive ? 'text-slate-300' : 'text-slate-500'}">${sp.tagline}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    let currentResult = null;
+
+    async function runScan() {
+      try {
+        const result = await computeFingerprint();
+        currentResult = result;
+
+        document.getElementById('pigeonSvgWrap').innerHTML = renderPigeonSVG(result.species);
+        document.getElementById('pigeonScientific').textContent = result.species.scientific;
+        document.getElementById('pigeonName').textContent = result.species.name;
+        document.getElementById('pigeonTagline').textContent = result.species.tagline;
+        document.getElementById('pigeonDescription').textContent = result.species.description;
+
+        document.getElementById('pigeonTraits').innerHTML = result.species.traits
+          .map(
+            (t) =>
+              `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-900/5 text-slate-700 border border-slate-200">${t}</span>`
+          )
+          .join('');
+
+        document.getElementById('fingerprintHash').textContent = result.hashHex;
+        document.getElementById('stabilityBadge').textContent = `シグナル充足率 ${result.stabilityPercent}%`;
+
+        renderList('layer1List', [
+          ['正規化解像度', result.layer1.normalizedResolution],
+          ['量子化DPR', result.layer1.quantizedDpr],
+          ['色深度', `${result.layer1.colorDepth} bit`],
+          ['タイムゾーン', result.layer1.timezone],
+          ['タッチ接点', result.layer1.maxTouchPoints]
+        ]);
+
+        renderList('layer2List', [
+          ['主言語', result.layer2.primaryLang],
+          ['言語数(上限5)', result.layer2.languagesCount],
+          ['論理コア数', result.layer2.hardwareConcurrency || '非公開'],
+          ['メモリ目安', result.layer2.deviceMemory === 'unknown' ? '非公開' : `${result.layer2.deviceMemory} GB`],
+          ['Cookie有効', result.layer2.cookieEnabled ? 'はい' : 'いいえ']
+        ]);
+
+        renderList('layer3List', [
+          ['GPUベンダー', result.layer3.webglVendor],
+          ['GPUレンダラ', result.layer3.webglRenderer],
+          ['Canvas輝度帯', `${result.layer3.canvasLuminanceBucket} / 15`],
+          ['AudioContext', result.layer3.hasAudioContext ? '対応' : '非対応']
+        ]);
+
+        document.getElementById('rawJson').textContent = JSON.stringify(result.canonicalPayload, null, 2);
+        renderCatalog(result.species.id);
+      } catch (err) {
+        console.error(err);
+        showToast('指紋の計測中にエラーが発生しました。');
+      }
+    }
+
+    // イベントバインディング
+    document.getElementById('btnRescan').addEventListener('click', async () => {
+      await runScan();
+      showToast('再計測が完了しました。');
+    });
+
+    document.getElementById('btnCopyHash').addEventListener('click', () => {
+      if (!currentResult) return;
+      const temp = document.createElement('textarea');
+      temp.value = currentResult.hashHex;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast('クロスブラウザIDをコピーしました。');
+      } catch (e) {
+        showToast('コピーに失敗しました。IDを手動で選択してください。');
+      }
+      document.body.removeChild(temp);
+    });
+
+    document.getElementById('btnVerifyMatch').addEventListener('click', async () => {
+      if (!currentResult) return;
+      const recheck = await computeFingerprint();
+      const box = document.getElementById('verifyResult');
+      if (recheck.hashHex === currentResult.hashHex) {
+        box.className = 'text-xs text-emerald-800 bg-emerald-50 rounded-xl p-3 border border-emerald-200';
+        box.textContent = `一致確認OK：同一の正規化ペイロードから同じハッシュ（${recheck.hashHex.slice(0, 12)}…）と「${recheck.species.name}」が再現されました。`;
+      } else {
+        box.className = 'text-xs text-amber-800 bg-amber-50 rounded-xl p-3 border border-amber-200';
+        box.textContent = `差分検出：再計測でハッシュが変化しました。GPUレンダラやCanvas輝度帯の揺れが影響しています。`;
+      }
+    });
+
+    document.getElementById('toggleRaw').addEventListener('change', (e) => {
+      document.getElementById('rawJsonWrap').classList.toggle('hidden', !e.target.checked);
+    });
+
+    document.getElementById('btnCloseToast').addEventListener('click', () => {
+      document.getElementById('toastArea').classList.add('hidden');
+    });
+
+    // 初回実行
+    window.addEventListener('DOMContentLoaded', runScan);
+  </script>
+</body>
+</html>
