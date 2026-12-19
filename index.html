@@ -98,7 +98,7 @@
               calculating...
             </div>
             <p class="mt-2 text-xs text-slate-500 leading-relaxed">
-              ※ ブラウザ名・バージョン・ウィンドウ幅・LocalStorage乱数は除外し、画面物理解像度（短辺×長辺の正規化）、タイムゾーン、言語、WebGLレンダラ、Canvas輝度統計などをSHA-256で統合しています。
+              ※ ブラウザ名・バージョン・ウィンドウ幅・LocalStorage乱数は除外し、画面物理解像度（短辺×長辺の粗いバケット正規化）、タイムゾーン、言語、WebGLレンダラ、Canvas輝度統計などをSHA-256で統合しています。
             </p>
 
             <!-- 鳩の解説 -->
@@ -175,10 +175,10 @@
       </div>
     </section>
 
-    <!-- 鳩図鑑（全8種） -->
+    <!-- 鳩図鑑（全9種） -->
     <section class="mt-10">
-      <h2 class="text-lg font-bold text-slate-900 mb-1">指紋鳩図鑑（全9種）</h2>
-      <p class="text-xs sm:text-sm text-slate-500 mb-4">SHA-256ハッシュの先頭バイトから決定論的に割り当てられる9種類の鳩です。あなたの結果がハイライトされます。</p>
+      <h2 class="text-lg font-bold text-slate-900 mb-1">指紋鳩図鑑（全15種）</h2>
+      <p class="text-xs sm:text-sm text-slate-500 mb-4">SHA-256ハッシュの先頭バイトから決定論的に割り当てられる15種類の鳩です。あなたの結果がハイライトされます。</p>
       <div id="pigeonCatalog" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
     </section>
 
@@ -304,6 +304,78 @@
         wingColor: '#64748b',
         neckColor: '#f472b6',
         accent: '#38bdf8'
+      },
+      {
+        id: 'diamond-dove',
+        name: 'ウロコチョウショウバト',
+        scientific: 'Geopelia cuneata',
+        tagline: '白斑のミニマルGeopelia型',
+        description: 'Geopelia属の中でも小柄で繊細な種。色域やコントラストの控えめな環境と親和性があります。',
+        traits: ['Geopelia属', '白斑', '繊細'],
+        bodyColor: '#cbd5e1',
+        wingColor: '#94a3b8',
+        neckColor: '#fb7185',
+        accent: '#60a5fa'
+      },
+      {
+        id: 'wood-pigeon',
+        name: 'モリバト',
+        scientific: 'Columba palumbus',
+        tagline: '白襟の大型・重厚スペック型',
+        description: '高い処理能力や豊富なメディアAPIを備えたデスクトップ環境などに現れやすい大型種です。',
+        traits: ['大型', '重厚', '高スペック'],
+        bodyColor: '#475569',
+        wingColor: '#334155',
+        neckColor: '#f8fafc',
+        accent: '#22c55e'
+      },
+      {
+        id: 'spinifex-pigeon',
+        name: 'ハネガキバト',
+        scientific: 'Geophaps plumifera',
+        tagline: '逆立て冠羽・乾燥地耐性型',
+        description: '一部のAPIが制限されていてもコア特性を失わない、タフな環境プロファイルに現れます。',
+        traits: ['冠羽', '耐性', '乾坤'],
+        bodyColor: '#c2410c',
+        wingColor: '#9a3412',
+        neckColor: '#fef08a',
+        accent: '#fb923c'
+      },
+      {
+        id: 'laughing-dove',
+        name: 'ワライバト',
+        scientific: 'Spilopelia senegalensis',
+        tagline: '市松模様の軽快シグナル型',
+        description: 'ロケールやタイムゾーンの切り替えに柔軟で、旅先やモバイル回線でも輪郭が崩れにくい種です。',
+        traits: ['市松', '柔軟', '軽快'],
+        bodyColor: '#a16207',
+        wingColor: '#854d0e',
+        neckColor: '#e11d48',
+        accent: '#f59e0b'
+      },
+      {
+        id: 'pheasant-pigeon',
+        name: 'キジバトモドキ',
+        scientific: 'Otidiphaps nobilis',
+        tagline: '長い尾羽・深層API探索型',
+        description: 'WebGL拡張や色空間マッチメディアなど、細部の機能差がはっきり出る環境を象徴します。',
+        traits: ['長尾', '深層検知', '希少'],
+        bodyColor: '#3f3f46',
+        wingColor: '#27272a',
+        neckColor: '#a855f7',
+        accent: '#c084fc'
+      },
+      {
+        id: 'crested-pigeon',
+        name: 'レンジャクバト',
+        scientific: 'Ocyphaps lophotes',
+        tagline: '尖り冠羽・シャープ描画型',
+        description: 'シャープなエッジや高リフレッシュレート/HDR系メディア特性を持つ端末に現れやすい種です。',
+        traits: ['シャープ', '冠羽', 'モダン'],
+        bodyColor: '#71717a',
+        wingColor: '#52525b',
+        neckColor: '#06b6d4',
+        accent: '#2dd4bf'
       }
     ];
 
@@ -374,28 +446,41 @@
       // 回転・向き差を吸収するため短辺×長辺に正規化
       const shortEdge = Math.min(w, h);
       const longEdge = Math.max(w, h);
-      const normalizedResolution = `${shortEdge}x${longEdge}`;
+      // プライベートブラウジング等で画面/ビューポート寸法が微妙に変わる差を吸収するため、
+      // 160px刻みのバケットへ量子化（比率のブレも同時に丸める）
+      const bucketShort = shortEdge > 0 ? Math.round(shortEdge / 160) * 160 : 0;
+      const bucketLong = longEdge > 0 ? Math.round(longEdge / 160) * 160 : 0;
+      const normalizedResolution = `${bucketShort}x${bucketLong}`;
 
       // DPRは0.25刻みで量子化（ズーム差の吸収）
       const rawDpr = window.devicePixelRatio || 1;
       const quantizedDpr = (Math.round(rawDpr * 4) / 4).toFixed(2);
 
       let timezone = 'unknown';
+      let tzOffsetMinutes = 0;
       try {
         timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown';
+        tzOffsetMinutes = new Date().getTimezoneOffset();
       } catch (e) {
         timezone = 'unavailable';
       }
 
       const colorDepth = window.screen ? window.screen.colorDepth : 0;
       const maxTouchPoints = navigator.maxTouchPoints || 0;
+      const colorGamutP3 = window.matchMedia && window.matchMedia('(color-gamut: p3)').matches;
+      const hdrMedia = window.matchMedia && window.matchMedia('(dynamic-range: high)').matches;
+      const pointerCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
       return {
         normalizedResolution,
         quantizedDpr,
         colorDepth,
         timezone,
-        maxTouchPoints
+        tzOffsetMinutes,
+        maxTouchPoints,
+        colorGamutP3,
+        hdrMedia,
+        pointerCoarse
       };
     }
 
@@ -408,13 +493,17 @@
       const hardwareConcurrency = navigator.hardwareConcurrency || 0;
       const deviceMemory = navigator.deviceMemory || 'unknown';
       const cookieEnabled = Boolean(navigator.cookieEnabled);
+      const pdfViewerEnabled = Boolean(navigator.pdfViewerEnabled);
+      const webdriver = Boolean(navigator.webdriver);
 
       return {
         primaryLang,
         languagesCount,
         hardwareConcurrency,
         deviceMemory,
-        cookieEnabled
+        cookieEnabled,
+        pdfViewerEnabled,
+        webdriver
       };
     }
 
@@ -424,6 +513,8 @@
     async function collectLayer3() {
       let webglRenderer = 'unavailable';
       let webglVendor = 'unavailable';
+      let maxTextureSize = 0;
+      let webglExtensionsCount = 0;
 
       try {
         const canvas = document.createElement('canvas');
@@ -437,8 +528,10 @@
             webglRenderer = String(gl.getParameter(gl.RENDERER) || 'unknown');
             webglVendor = String(gl.getParameter(gl.VENDOR) || 'unknown');
           }
-          // ブラウザごとのラッパー接頭辞を軽く正規化
           webglRenderer = webglRenderer.replace(/ANGLE \((.*)\)/i, '$1').trim();
+          maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0);
+          const exts = gl.getSupportedExtensions();
+          webglExtensionsCount = Array.isArray(exts) ? Math.round(exts.length / 5) * 5 : 0;
         }
       } catch (e) {
         webglRenderer = 'error';
@@ -446,6 +539,7 @@
 
       // Canvas 2D 輝度平均（アンチエイリアス差を吸収するため 0〜15 の16段階に量子化）
       let canvasLuminanceBucket = 'unavailable';
+      let canvasSignature = '0';
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 160;
@@ -461,26 +555,46 @@
           const pixels = ctx.getImageData(0, 0, 160, 40).data;
           let sum = 0;
           let count = 0;
+          let highContrastCount = 0;
           for (let i = 0; i < pixels.length; i += 16) {
             const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
             sum += lum;
             count++;
+            if (lum < 90) highContrastCount++;
           }
           const avg = count > 0 ? sum / count : 0;
           canvasLuminanceBucket = String(Math.min(15, Math.floor((avg / 255) * 16)));
+          canvasSignature = String(Math.round(highContrastCount / 16));
         }
       } catch (e) {
         canvasLuminanceBucket = 'error';
       }
 
       // Web Audio 存在有無（サンプルレートは端末依存）
-      const hasAudioContext = typeof (window.AudioContext || window.webkitAudioContext) === 'function';
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const hasAudioContext = typeof AudioCtx === 'function';
+      let audioChannelBucket = 0;
+      if (hasAudioContext) {
+        try {
+          const ctx = new AudioCtx();
+          audioChannelBucket = ctx.destination ? ctx.destination.maxChannelCount || 2 : 2;
+          if (typeof ctx.close === 'function') {
+            await ctx.close().catch(() => {});
+          }
+        } catch (e) {
+          audioChannelBucket = 0;
+        }
+      }
 
       return {
         webglVendor,
         webglRenderer,
+        maxTextureSize,
+        webglExtensionsCount,
         canvasLuminanceBucket,
-        hasAudioContext
+        canvasSignature,
+        hasAudioContext,
+        audioChannelBucket
       };
     }
 
@@ -494,17 +608,28 @@
 
       // クロスブラウザ一貫性を優先した正規化ペイロード
       const canonicalPayload = {
-        v: 1,
-        l1: layer1,
+        v: 2,
+        l1: {
+          normalizedResolution: layer1.normalizedResolution,
+          quantizedDpr: layer1.quantizedDpr,
+          colorDepth: layer1.colorDepth,
+          timezone: layer1.timezone,
+          maxTouchPoints: layer1.maxTouchPoints,
+          colorGamutP3: layer1.colorGamutP3,
+          hdrMedia: layer1.hdrMedia
+        },
         l2: {
           primaryLang: layer2.primaryLang,
           hardwareConcurrency: layer2.hardwareConcurrency,
-          deviceMemory: layer2.deviceMemory
+          deviceMemory: layer2.deviceMemory,
+          pdfViewerEnabled: layer2.pdfViewerEnabled
         },
         l3: {
           webglRenderer: layer3.webglRenderer,
+          maxTextureSize: layer3.maxTextureSize,
           canvasLuminanceBucket: layer3.canvasLuminanceBucket,
-          hasAudioContext: layer3.hasAudioContext
+          hasAudioContext: layer3.hasAudioContext,
+          audioChannelBucket: layer3.audioChannelBucket
         }
       };
 
@@ -520,10 +645,12 @@
         layer1.timezone !== 'unknown',
         layer2.hardwareConcurrency > 0,
         layer3.webglRenderer !== 'unavailable' && layer3.webglRenderer !== 'error',
-        layer3.canvasLuminanceBucket !== 'unavailable' && layer3.canvasLuminanceBucket !== 'error'
+        layer3.canvasLuminanceBucket !== 'unavailable' && layer3.canvasLuminanceBucket !== 'error',
+        layer3.maxTextureSize > 0,
+        layer3.hasAudioContext
       ].filter(Boolean).length;
 
-      const stabilityPercent = Math.round((availableCount / 5) * 100);
+      const stabilityPercent = Math.round((availableCount / 7) * 100);
 
       return {
         hashHex,
@@ -600,7 +727,32 @@
           ['量子化DPR', result.layer1.quantizedDpr],
           ['色深度', `${result.layer1.colorDepth} bit`],
           ['タイムゾーン', result.layer1.timezone],
-          ['タッチ接点', result.layer1.maxTouchPoints]
+          ['UTCオフセット', `${result.layer1.tzOffsetMinutes} 分`],
+          ['タッチ接点', result.layer1.maxTouchPoints],
+          ['P3広色域', result.layer1.colorGamutP3 ? '対応' : '非対応'],
+          ['HDR表示', result.layer1.hdrMedia ? '対応' : '標準'],
+          ['主ポインタ', result.layer1.pointerCoarse ? '粗(タッチ)' : '精(マウス)']
+        ]);
+
+        renderList('layer2List', [
+          ['主言語', result.layer2.primaryLang],
+          ['言語数(上限5)', result.layer2.languagesCount],
+          ['論理コア数', result.layer2.hardwareConcurrency || '非公開'],
+          ['メモリ目安', result.layer2.deviceMemory === 'unknown' ? '非公開' : `${result.layer2.deviceMemory} GB`],
+          ['Cookie有効', result.layer2.cookieEnabled ? 'はい' : 'いいえ'],
+          ['PDFビューア', result.layer2.pdfViewerEnabled ? '有効' : '無効'],
+          ['WebDriver', result.layer2.webdriver ? '検知' : 'なし']
+        ]);
+
+        renderList('layer3List', [
+          ['GPUベンダー', result.layer3.webglVendor],
+          ['GPUレンダラ', result.layer3.webglRenderer],
+          ['最大テクスチャ', result.layer3.maxTextureSize ? `${result.layer3.maxTextureSize}px` : '非公開'],
+          ['拡張数(5刻み)', result.layer3.webglExtensionsCount],
+          ['Canvas輝度帯', `${result.layer3.canvasLuminanceBucket} / 15`],
+          ['Canvas輪郭帯', result.layer3.canvasSignature],
+          ['AudioContext', result.layer3.hasAudioContext ? '対応' : '非対応'],
+          ['最大ch数', result.layer3.audioChannelBucket || '不明']
         ]);
 
         renderList('layer2List', [
