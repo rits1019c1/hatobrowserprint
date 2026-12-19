@@ -610,25 +610,39 @@
       const layer2 = collectLayer2();
       const layer3 = await collectLayer3();
 
+      // Chrome/Safari間の表現差（colorDepth 24/30、コア数・メモリ公開差、ANGLE表記差）を吸収
+      const normalizedColorDepth = layer1.colorDepth >= 24 ? 24 : layer1.colorDepth;
+      const normalizedCoresBucket =
+        layer2.hardwareConcurrency >= 8 ? '8+' : layer2.hardwareConcurrency >= 4 ? '4-7' : 'low';
+      const normalizedMemoryBucket =
+        layer2.deviceMemory === 'unknown' ? 'unknown' : layer2.deviceMemory >= 8 ? '8+' : 'low';
+      const normalizedGpuFamily = (() => {
+        const r = String(layer3.webglRenderer || '').toLowerCase();
+        if (r.includes('apple') || r.includes('metal')) return 'apple-gpu';
+        if (r.includes('nvidia') || r.includes('geforce')) return 'nvidia';
+        if (r.includes('amd') || r.includes('radeon')) return 'amd';
+        if (r.includes('intel')) return 'intel';
+        return r;
+      })();
+
       // クロスブラウザ一貫性を優先した正規化ペイロード
       const canonicalPayload = {
-        v: 3,
+        v: 4,
         l1: {
           quantizedDpr: layer1.quantizedDpr,
-          colorDepth: layer1.colorDepth,
+          colorDepth: normalizedColorDepth,
           timezone: layer1.timezone,
           maxTouchPoints: layer1.maxTouchPoints,
           colorGamutP3: layer1.colorGamutP3,
           hdrMedia: layer1.hdrMedia
         },
         l2: {
-          primaryLang: layer2.primaryLang,
-          hardwareConcurrency: layer2.hardwareConcurrency,
-          deviceMemory: layer2.deviceMemory,
+          coresBucket: normalizedCoresBucket,
+          memoryBucket: normalizedMemoryBucket,
           pdfViewerEnabled: layer2.pdfViewerEnabled
         },
         l3: {
-          webglRenderer: layer3.webglRenderer,
+          gpuFamily: normalizedGpuFamily,
           maxTextureSize: layer3.maxTextureSize,
           canvasLuminanceBucket: layer3.canvasLuminanceBucket,
           hasAudioContext: layer3.hasAudioContext,
